@@ -27,6 +27,43 @@ jobs:
         run: |
           sed -i 's/android:label="layer"/android:label="Bomoko Layer"/' android/app/src/main/AndroidManifest.xml
 
+      - name: Force compileSdk 36 (requis par certains plugins)
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          path = pathlib.Path("android/app/build.gradle.kts")
+          if not path.exists():
+              path = pathlib.Path("android/app/build.gradle")
+          text = path.read_text()
+
+          # Localise le bloc "android { ... }" (pas la chaîne "com.android.application")
+          m = re.search(r'(?m)^android\s*\{', text)
+          if not m:
+              raise SystemExit("Bloc android {} introuvable dans " + str(path))
+
+          start = m.end() - 1  # position de l'accolade ouvrante
+          depth = 1
+          i = start + 1
+          while depth > 0:
+              if text[i] == '{':
+                  depth += 1
+              elif text[i] == '}':
+                  depth -= 1
+              i += 1
+          end = i - 1  # position de l'accolade fermante correspondante
+
+          # Insère compileSdk = 36 juste avant la fermeture du bloc:
+          # c'est donc la DERNIÈRE affectation exécutée, elle gagne toujours.
+          insertion = "\n    compileSdk = 36\n"
+          new_text = text[:end] + insertion + text[end:]
+          path.write_text(new_text)
+          print("Patché:", path)
+          PY
+          GRADLE_FILE=android/app/build.gradle.kts
+          if [ ! -f "$GRADLE_FILE" ]; then GRADLE_FILE=android/app/build.gradle; fi
+          echo "---- contenu après patch ----"
+          grep -n -i compileSdk "$GRADLE_FILE"
+
       - run: flutter pub get
 
       - name: Generate launcher icons (injecte dans tous les mipmap)
